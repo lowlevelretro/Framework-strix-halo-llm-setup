@@ -139,7 +139,18 @@ sudo nano /etc/default/limine
 KERNEL_CMDLINE[default]+="quiet nowatchdog splash rw rootflags=subvol=/@ root=UUID=... amd_iommu=off amdgpu.gttsize=117760 ttm.pages_limit=30146560"
 ```
 
-Keep your existing `root=UUID=...` and other options. Only add the three new ones. Then regenerate the boot entries and reboot:
+Keep your existing `root=UUID=...` and other options. Only add the three new ones.
+
+Or skip the editor: this one-liner appends the parameters to the existing line, keeps a backup at `/etc/default/limine.bak`, and prints the result so you can check it:
+
+```bash
+sudo sed -i.bak '/^KERNEL_CMDLINE\[default\]/ s/"$/ amd_iommu=off amdgpu.gttsize=117760 ttm.pages_limit=30146560"/' /etc/default/limine
+grep KERNEL_CMDLINE /etc/default/limine
+```
+
+If the line looks wrong, restore it with `sudo cp /etc/default/limine.bak /etc/default/limine`.
+
+Then regenerate the boot entries and reboot. The new settings take effect only after the reboot:
 
 ```bash
 sudo limine-update
@@ -168,8 +179,11 @@ cat /proc/cmdline | grep -oE "amd_iommu=off|amdgpu.gttsize=[0-9]+|ttm.pages_limi
 # Check the IOMMU is off (should print nothing)
 ls /sys/class/iommu/
 
-# Check the GTT allocation (should now be ~115-120GB in bytes)
+# Check the GTT allocation (with gttsize=117760: 123480309760 = ~115GB)
 cat /sys/class/drm/card*/device/mem_info_gtt_total
+
+# Check the TTM limit (should match ttm.pages_limit: 30146560)
+cat /sys/module/ttm/parameters/pages_limit
 ```
 
 ---
