@@ -271,6 +271,8 @@ ollama run llama3.1:8b
 
 ### Option 2: llama.cpp in the Container
 
+> **Unexplored:** This uses the container from Phase 4 Option B, which hasn't been tested for this guide yet.
+
 ```bash
 distrobox enter llama-rocm
 llama-cli --version
@@ -291,11 +293,19 @@ cd llama.cpp
 HIPCXX="$(hipconfig -l)/clang" HIP_PATH="$(hipconfig -R)" \
 cmake -B build-hip -S . \
   -DGGML_HIP=ON \
-  -DGGML_HIP_ROCWMMA_FATTN=ON \
   -DAMDGPU_TARGETS="gfx1151" \
   -DCMAKE_BUILD_TYPE=Release
 
 cmake --build build-hip --config Release -j$(nproc)
+```
+
+> **Note:** Older guides also pass `-DGGML_HIP_ROCWMMA_FATTN=ON`. llama.cpp removed that option in July 2026, so it now does nothing. On a 32-thread Ryzen AI Max+ 395 the build takes about 3 minutes. If `hipconfig` isn't found, open a new terminal so `/etc/profile.d/rocm.sh` adds `/opt/rocm/bin` to your PATH.
+
+Check that llama.cpp sees the GPU with the full GTT size from Phase 2:
+
+```bash
+./build-hip/bin/llama-cli --list-devices
+# ROCm0: AMD Radeon 8060S Graphics (117760 MiB, ... free)
 ```
 
 **Vulkan backend** (uses the Mesa RADV driver CachyOS already ships; no ROCm needed):
