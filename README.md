@@ -1,7 +1,5 @@
-# Framework-strix-halo-llm-setup (Arch / CachyOS edition)
-A guide to running large language models locally on the AMD Ryzen AI Max+ 395 (Strix Halo) with 128GB of unified memory, on **Arch Linux and CachyOS**. It covers BIOS settings, kernel and bootloader setup, ROCm, llama.cpp and Ollama, so you can run 70B+ parameter models on a single APU.
-
-# Running Local LLMs on AMD Ryzen AI Max+ 395 (Strix Halo) — Arch / CachyOS
+# Framework-strix-halo-llm-setup (CachyOS edition)
+A guide to running large language models locally on the Framework Desktop's AMD Ryzen AI Max+ 395 (Strix Halo) with 128GB of unified memory, on **CachyOS** (and Arch Linux). It covers BIOS settings, kernel and bootloader setup, ROCm, llama.cpp and Ollama, so you can run 70B+ parameter models on a single APU.
 
 ## Acknowledgments
 
@@ -16,10 +14,13 @@ This guide builds on the excellent work of others in the Strix Halo community:
 | Item | Version |
 |------|---------|
 | **System** | Framework Desktop, Ryzen AI Max+ 395, 128GB |
-| **OS** | CachyOS (Arch-based) |
-| **Kernel** | `linux-cachyos` 7.3.x (also installed: `linux-cachyos-lts` 6.18.x) |
-| **Bootloader** | Limine (CachyOS default), with notes for GRUB and systemd-boot |
-| **ROCm** | 10.2 (Arch `extra` repo) |
+| **OS** | CachyOS (rolling, Arch-based) |
+| **Kernel** | `linux-cachyos` 7.3.8 (also installed: `linux-cachyos-lts` 6.18.67) |
+| **Bootloader** | Limine 12.11.3 (CachyOS default), with notes for GRUB and systemd-boot |
+| **ROCm** | 10.2 (Arch / CachyOS repos) |
+| **llama.cpp** | build 13358, built from source with the ROCm (HIP) backend |
+
+Last tested December 2026.
 
 Plain Arch Linux should work the same way. Where CachyOS differs, the guide says so.
 
@@ -37,17 +38,18 @@ The AMD Ryzen AI Max+ 395 (codenamed "Strix Halo") can run large language models
 
 - Current kernels out of the box, with no PPAs or mainline kernel installs.
 - ROCm, Ollama (ROCm and Vulkan builds), podman and distrobox are all in the official repos.
-- `/dev/kfd` and `/dev/dri/renderD*` already have the right permissions, so the Ubuntu guide's udev rules aren't needed.
+- `/dev/kfd` and `/dev/dri/renderD*` already have the right permissions, so no custom udev rules are needed.
 
 ### Performance Expectations
 
-These figures come from the upstream Ubuntu guide, and the same hardware should perform similarly:
+Measured on the tested system above with llama.cpp's ROCm backend (see [Phase 6.4](#64-run-a-benchmark)):
 
-| Model | Tokens/Second | Notes |
-|-------|---------------|-------|
-| Llama-2-7B | ~50-52 t/s | Comparable to Apple M4 Max |
-| 70B models (Q4) | ~15-20 t/s | Fits entirely in memory |
-| Long context (8K+) | Excellent | ROCm rocWMMA excels here |
+| Model | Token generation | Prompt processing |
+|-------|------------------|-------------------|
+| Llama-2-7B Q4_K_M | ~49 t/s | ~1,500 t/s |
+| 70B models (Q4) | not yet measured | not yet measured |
+
+A 70B Q4 model (~40GB) fits entirely in memory. Token generation is limited by memory bandwidth, so expect it to be much slower than the 7B model.
 
 ---
 
@@ -190,7 +192,7 @@ cat /sys/module/ttm/parameters/pages_limit
 
 ## Phase 3: GPU Access
 
-On Arch, systemd's udev rules already give `/dev/kfd` and `/dev/dri/renderD*` the right permissions, so you don't need the custom udev rules from the Ubuntu guide. Check them:
+On Arch, systemd's udev rules already give `/dev/kfd` and `/dev/dri/renderD*` the right permissions, so you don't need any custom udev rules. Check them:
 
 ```bash
 ls -la /dev/kfd /dev/dri/renderD*
