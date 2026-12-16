@@ -202,7 +202,9 @@ Add yourself to the GPU groups:
 sudo usermod -aG video,render $USER
 ```
 
-Log out and back in (or reboot) for the group change to take effect. Confirm with `id -nG`.
+Reboot for the group change to take effect, then confirm with `id -nG` in a new terminal.
+
+> **Note:** Logging out and back in may not be enough. The user service manager (`systemd --user`) can keep running across a logout, and on a Wayland desktop terminals are often started through it, so they keep the old group list. A reboot always works. For a quick test without rebooting, `newgrp render` gives the new group to just that terminal.
 
 ---
 
