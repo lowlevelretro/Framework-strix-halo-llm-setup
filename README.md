@@ -229,6 +229,8 @@ source ~/.bashrc
 
 ### Option B: Container with Pre-configured ROCm
 
+> **Unexplored:** This option hasn't been tested for this guide yet; Option A is the tested path. The image tag below is out of date (current ROCm is 10.2), so check the toolbox repo before using it.
+
 kyuz0's toolbox images provide tuned ROCm builds with rocWMMA and a pre-built llama.cpp, kept separate from your system:
 
 ```bash
