@@ -218,7 +218,9 @@ sudo pacman -S rocm-hip-sdk rocminfo rocm-smi-lib rocwmma
 
 On CachyOS, pacman will use the `znver4`-optimized builds where they exist.
 
-ROCm installs to `/opt/rocm`. Add it to your PATH if `rocminfo` isn't found after logging back in:
+This is about a 6.4 GiB download (ROCm 10.2 as of December 2026).
+
+ROCm installs to `/opt/rocm`. The packages also install `/etc/profile.d/rocm.sh`, which adds `/opt/rocm/bin` to your PATH at login, so open a new terminal (or log in again) and `rocminfo` should be found. Only if it still isn't, add it yourself:
 
 ```bash
 echo 'export PATH=$PATH:/opt/rocm/bin' >> ~/.bashrc
