@@ -88,9 +88,9 @@ Find the IOMMU setting and set it to `Disabled`.
 > **Note:** You can skip this BIOS step. The `amd_iommu=off` kernel parameter in [Phase 2.2](#22-raise-the-gpu-memory-limit-gtt) turns the IOMMU off at boot instead, and is easier to undo. To check whether the IOMMU is active:
 > `ls /sys/class/iommu/` (empty = off; an entry such as `ivhd0` = on)
 
-### 1.3 Set Power Mode (Optional)
+### 1.3 Power Mode (No Action Needed)
 
-Set the TDP to 85W for a good balance of performance and efficiency.
+On the Framework Desktop, the BIOS has no TDP setting. Framework sets the Ryzen AI Max+ 395 to about 120W sustained (140W boost), and the board and cooler are designed for that. So you have nothing to do in the BIOS here.
 
 ---
 
