@@ -331,40 +331,55 @@ mkdir -p ~/models
 
 ### 6.2 Download a Model
 
-```bash
-sudo pacman -S python-huggingface-hub
+`curl` is enough for a single file and needs nothing extra installed:
 
-# Example: Llama-2-7B, for comparison with the benchmark table
-hf download TheBloke/Llama-2-7B-GGUF llama-2-7b.Q4_K_M.gguf --local-dir ~/models
+```bash
+# Example: Llama-2-7B (4.1 GB), for comparison with the benchmark table
+curl -fL -o ~/models/llama-2-7b.Q4_K_M.gguf \
+  https://huggingface.co/TheBloke/Llama-2-7B-GGUF/resolve/main/llama-2-7b.Q4_K_M.gguf
 ```
+
+For browsing repos or downloading many files, the Hugging Face CLI is also available (`sudo pacman -S python-huggingface-hub`, then `hf download <repo> <file> --local-dir ~/models`).
 
 ### 6.3 Run Inference
 
+Run these from `~/dev/llama.cpp/build-hip/bin/` (or wherever you built llama.cpp), or add that folder to your PATH. Use `llama-completion` for a one-off prompt; `llama-cli` is now an interactive chat.
+
 ```bash
-llama-cli \
+./llama-completion \
   -m ~/models/llama-2-7b.Q4_K_M.gguf \
-  --no-mmap \
+  -lm none \
   -ngl 99 \
+  -no-cnv \
   -p "Explain quantum computing in simple terms:" \
   -n 256
 ```
 
 **Critical flags:**
-- `--no-mmap`: required for GPU backends on Strix Halo
+- `-lm none`: loads the model without memory-mapping it. This replaces the old `--no-mmap` flag, which current llama.cpp no longer accepts.
 - `-ngl 99`: offloads all layers to the GPU (use a high number)
 
 ### 6.4 Run a Benchmark
 
 ```bash
-llama-bench \
+./llama-bench \
   -m ~/models/llama-2-7b.Q4_K_M.gguf \
-  -mmp 0 \
+  -lm none \
   -ngl 99 \
   -p 512 \
   -n 128
 ```
 
-> **Note:** `llama-bench` uses `-mmp 0` instead of `--no-mmap`.
+Measured on a Framework Desktop (128GB) with ROCm 10.2 and llama.cpp build 13358, December 2026:
+
+| Test | Result |
+|------|--------|
+| Prompt processing (pp512) | ~1,500 t/s |
+| Token generation (tg128) | ~49 t/s |
+
+Turning on flash attention (`-fa 1`) made no measurable difference for this model.
+
+> **Note:** Older guides use `--no-mmap` (llama-cli) and `-mmp 0` (llama-bench). Both were replaced by `-lm none`.
 
 ---
 
@@ -419,15 +434,17 @@ cat /sys/class/drm/card*/device/mem_info_gtt_used    # GTT used
 
 ### Slow model loading
 
-**Fix:** Add the `--no-mmap` flag to `llama-cli`.
+**Fix:** Add `-lm none` (older llama.cpp builds: `--no-mmap`).
 
 ### Container can't access GPU
 
 **Fix:** Check the device permissions with `ls -la /dev/kfd /dev/dri/`, and check that `--device /dev/dri --device /dev/kfd` was passed when the container was created.
 
-### llama-bench error: "invalid parameter for argument: --no-mmap"
+### "invalid argument: --no-mmap" or "-mmp"
 
-**Fix:** Use `-mmp 0` instead of `--no-mmap` with `llama-bench`.
+**Cause:** Current llama.cpp replaced both flags with `-lm/--load-mode`.
+
+**Fix:** Use `-lm none` with `llama-completion`, `llama-cli` and `llama-bench`.
 
 ---
 
