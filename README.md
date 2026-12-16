@@ -46,7 +46,8 @@ Measured on the tested system above with llama.cpp's ROCm backend (see [Phase 6.
 
 | Model | Token generation | Prompt processing |
 |-------|------------------|-------------------|
-| Llama-2-7B Q4_K_M | ~49 t/s | ~1,500 t/s |
+| Llama-2-7B Q4_K_M (ROCm) | ~49 t/s | ~1,500 t/s |
+| Llama-2-7B Q4_K_M (Vulkan) | ~52 t/s | ~1,534 t/s |
 | 70B models (Q4) | not yet measured | not yet measured |
 
 A 70B Q4 model (~40GB) fits entirely in memory. Token generation is limited by memory bandwidth, so expect it to be much slower than the 7B model.
@@ -317,6 +318,8 @@ sudo pacman -S --needed base-devel cmake git curl vulkan-headers shaderc
 
 cmake -B build-vulkan -S . -DGGML_VULKAN=ON -DCMAKE_BUILD_TYPE=Release
 cmake --build build-vulkan --config Release -j$(nproc)
+./build-vulkan/bin/llama-cli --list-devices
+# Vulkan0: AMD Radeon 8060S Graphics (RADV STRIX_HALO) (118272 MiB, ... free)
 ```
 
 The binaries end up in `build-*/bin/`. Benchmark both backends on your models: Vulkan is often competitive with ROCm on Strix Halo, especially for token generation.
@@ -374,10 +377,12 @@ Run these from `~/dev/llama.cpp/build-hip/bin/` (or wherever you built llama.cpp
 
 Measured on a Framework Desktop (128GB) with ROCm 10.2 and llama.cpp build 13358, December 2026:
 
-| Test | Result |
-|------|--------|
-| Prompt processing (pp512) | ~1,500 t/s |
-| Token generation (tg128) | ~49 t/s |
+| Test | ROCm (HIP) | Vulkan (RADV) |
+|------|------------|---------------|
+| Prompt processing (pp512) | ~1,500 t/s | ~1,534 t/s |
+| Token generation (tg128) | ~49 t/s | ~52 t/s |
+
+On this model Vulkan was slightly faster at both, by about 2% for prompts and 7% for generation. Results vary by model, so benchmark both on the models you actually use. To benchmark the Vulkan build, run the same command from `build-vulkan/bin/`.
 
 Turning on flash attention (`-fa 1`) made no measurable difference for this model.
 
