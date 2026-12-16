@@ -1,38 +1,47 @@
-# Framework-strix-halo-llm-setup
-Complete guide to running large language models locally on AMD Ryzen AI Max+ 395 (Strix Halo) with 128GB unified memory. Covers BIOS config, kernel setup, ROCm installation, and llama.cpp deployment. Run 70B+ parameter models on a single APU.
+# Framework-strix-halo-llm-setup (Arch / CachyOS edition)
+A guide to running large language models locally on the AMD Ryzen AI Max+ 395 (Strix Halo) with 128GB of unified memory, on **Arch Linux and CachyOS**. It covers BIOS settings, kernel and bootloader setup, ROCm, llama.cpp and Ollama, so you can run 70B+ parameter models on a single APU.
 
-# Running Local LLMs on AMD Ryzen AI Max+ 395 (Strix Halo)
-
-A complete guide to deploying large language models on AMD's Ryzen AI Max+ 395 APU with 128GB unified memory.
+# Running Local LLMs on AMD Ryzen AI Max+ 395 (Strix Halo) — Arch / CachyOS
 
 ## Acknowledgments
 
 This guide builds on the excellent work of others in the Strix Halo community:
 
-- **[kyuz0/amd-strix-halo-toolboxes](https://github.com/kyuz0/amd-strix-halo-toolboxes)** â€” Pre-built container images with ROCm and rocWMMA optimizations
-- **[pablo-ross/strix-halo-gmktec-evo-x2](https://github.com/pablo-ross/strix-halo-gmktec-evo-x2)** â€” Ubuntu-optimized setup guide for GMKTEC hardware
+- **[kyuz0/amd-strix-halo-toolboxes](https://github.com/kyuz0/amd-strix-halo-toolboxes)**: pre-built container images with ROCm and rocWMMA optimizations
+- **[pablo-ross/strix-halo-gmktec-evo-x2](https://github.com/pablo-ross/strix-halo-gmktec-evo-x2)**: Ubuntu-optimized setup guide for GMKTEC hardware
+- **[Gygeek/Framework-strix-halo-llm-setup](https://github.com/Gygeek/Framework-strix-halo-llm-setup)**: the Ubuntu guide for the Framework Desktop that this Arch/CachyOS edition is adapted from
 
-## Tested Hardware
+## Tested Hardware and Software
 
-This guide has been tested on systems with the AMD Ryzen AI Max+ 395:
+| Item | Version |
+|------|---------|
+| **System** | Framework Desktop, Ryzen AI Max+ 395, 128GB |
+| **OS** | CachyOS (Arch-based) |
+| **Kernel** | `linux-cachyos` 7.3.x (also installed: `linux-cachyos-lts` 6.18.x) |
+| **Bootloader** | Limine (CachyOS default), with notes for GRUB and systemd-boot |
+| **ROCm** | 10.2 (Arch `extra` repo) |
 
-| System | Notes |
-|--------|-------|
-| **Framework Desktop** | Framework's Strix Halo desktop system |
-
-The configuration should work on any system using the Ryzen AI Max+ 395 (or similar Strix Halo APUs), though BIOS menu locations may vary by manufacturer.
+Plain Arch Linux should work the same way. Where CachyOS differs, the guide says so.
 
 ## Overview
 
-The AMD Ryzen AI Max+ 395 (codenamed "Strix Halo") is a powerful APU that can run large language models locally using its integrated Radeon 8060S GPU and up to 128GB of shared system memory. This guide walks you through the complete setup process on Ubuntu.
+The AMD Ryzen AI Max+ 395 (codenamed "Strix Halo") can run large language models locally on its integrated Radeon 8060S GPU, using up to ~120GB of shared system memory.
 
 ### What Makes This Hardware Special
 
-- **128GB Unified Memory:** Unlike discrete GPUs with fixed VRAM, the Strix Halo shares system RAM with the GPU via GTT (Graphics Translation Table)
-- **~115-120GB available for LLM inference:** After configuration, you can load models that would require multiple high-end GPUs
-- **gfx1151 Architecture:** RDNA 3.5 with 40 Compute Units and rocWMMA support for fast matrix operations
+- **128GB unified memory:** Unlike discrete GPUs with fixed VRAM, Strix Halo shares system RAM with the GPU via GTT (Graphics Translation Table).
+- **~115–120GB available for LLM inference:** once configured, you can load models that would otherwise need several high-end GPUs.
+- **gfx1151 architecture:** RDNA 3.5 with 40 compute units and rocWMMA support for fast matrix operations.
+
+### Why Arch / CachyOS Is Easier
+
+- Current kernels out of the box, with no PPAs or mainline kernel installs.
+- ROCm, Ollama (ROCm and Vulkan builds), podman and distrobox are all in the official repos.
+- `/dev/kfd` and `/dev/dri/renderD*` already have the right permissions, so the Ubuntu guide's udev rules aren't needed.
 
 ### Performance Expectations
+
+These figures come from the upstream Ubuntu guide, and the same hardware should perform similarly:
 
 | Model | Tokens/Second | Notes |
 |-------|---------------|-------|
@@ -44,32 +53,41 @@ The AMD Ryzen AI Max+ 395 (codenamed "Strix Halo") is a powerful APU that can ru
 
 ## Prerequisites
 
-- **Hardware:** System with AMD Ryzen AI Max+ 395 (e.g., Framework Desktop, GMKTEC EVO-X2)
-- **OS:** Ubuntu 24.04 LTS or later (this guide tested on Ubuntu 25.10)
-- **BIOS Access:** Required for initial configuration
+- **Hardware:** a system with an AMD Ryzen AI Max+ 395 (e.g., Framework Desktop)
+- **OS:** an up-to-date Arch Linux or CachyOS install (`sudo pacman -Syu`)
+- **BIOS access:** required for the initial configuration
+
+Check what you have:
+
+```bash
+grep -m1 'model name' /proc/cpuinfo        # AMD RYZEN AI MAX+ 395 w/ Radeon 8060S
+uname -r                                   # 6.16.9 or newer
+bootctl status 2>/dev/null | grep Product  # which bootloader you're using
+```
 
 ---
 
 ## Phase 1: BIOS Configuration
 
-Before installing or configuring the OS, set these BIOS options:
+Before configuring the OS, set these BIOS options:
 
 ### 1.1 Set VRAM to 512MB
 
-Navigate to: `Integrated Graphics` â†’ `UMA Frame Buffer Size` â†’ `512MB`
+Navigate to: `Integrated Graphics` → `UMA Frame Buffer Size` → `512MB`
 
-> **Note:** This is just the display framebuffer. The actual compute memory (GTT) is configured separately and can use most of your system RAM.
+> **Note:** This is only the display framebuffer. The compute memory (GTT) is configured separately and can use most of your system RAM. Check the current value with:
+> `cat /sys/class/drm/card*/device/mem_info_vram_total` (536870912 = 512MB)
 
 ### 1.2 Disable IOMMU
 
-Find the IOMMU setting and set to `Disabled`.
+Find the IOMMU setting and set it to `Disabled`.
 
-- Provides ~6% memory read improvement
-- Only enable if you need VFIO/GPU passthrough later
+- Gives roughly a 6% improvement in memory reads
+- Only enable it if you need VFIO/GPU passthrough later
 
 ### 1.3 Set Power Mode (Optional)
 
-Configure TDP to 85W for optimal performance/efficiency balance.
+Set the TDP to 85W for a good balance of performance and efficiency.
 
 ---
 
@@ -83,108 +101,115 @@ Kernel 6.16.9 or later is required for full memory access:
 uname -r
 ```
 
-Ubuntu 24.04+ with HWE kernel or Ubuntu 25.10 should meet this requirement. If not, install a newer kernel:
+Both CachyOS kernels (`linux-cachyos` and `linux-cachyos-lts`) and Arch's `linux` package are well past this.
+
+### 2.2 Raise the GPU Memory Limit (GTT)
+
+By default the kernel lets the GPU use only **half** of system RAM (~64GB on a 128GB machine):
 
 ```bash
-sudo add-apt-repository ppa:cappelikan/ppa -y
-sudo apt update
-sudo apt install mainline -y
-sudo mainline --install 6.16.9
+cat /sys/class/drm/card*/device/mem_info_gtt_total   # ~67000000000 = 64GB (default)
+cat /sys/module/ttm/parameters/pages_limit           # ~16400000 pages = 64GB
 ```
 
-### 2.2 Configure GRUB Boot Parameters
+Raising it takes **two** kernel parameters. `amdgpu.gttsize` (in MB) sets the GTT size, and `ttm.pages_limit` (in 4KiB pages) lets the memory manager actually hand out that much. With only `gttsize`, the TTM limit can still cap you at 64GB.
 
-Edit the GRUB configuration:
+```
+amd_iommu=off amdgpu.gttsize=117760 ttm.pages_limit=30146560
+```
+
+- `amd_iommu=off`: disables IOMMU for reduced latency
+- `amdgpu.gttsize=117760`: ~115GB of GTT
+- `ttm.pages_limit=30146560`: the same amount in pages (`117760 × 256`)
+
+See the [GTT Memory Reference](#gtt-memory-reference) for other sizes.
+
+#### CachyOS with Limine (default)
+
+Add the parameters to the end of the `KERNEL_CMDLINE` line in `/etc/default/limine`:
 
 ```bash
-sudo nano /etc/default/grub
+sudo nano /etc/default/limine
 ```
 
-Find the line starting with `GRUB_CMDLINE_LINUX_DEFAULT` and modify it:
-
 ```
-GRUB_CMDLINE_LINUX_DEFAULT="quiet splash amd_iommu=off amdgpu.gttsize=117760"
+KERNEL_CMDLINE[default]+="quiet nowatchdog splash rw rootflags=subvol=/@ root=UUID=... amd_iommu=off amdgpu.gttsize=117760 ttm.pages_limit=30146560"
 ```
 
-**Parameter explanation:**
-- `amd_iommu=off` â€” Disables IOMMU for reduced latency
-- `amdgpu.gttsize=117760` â€” Sets GTT to ~115GB (adjust based on your RAM)
-
-Apply changes:
+Keep your existing `root=UUID=...` and other options. Only add the three new ones. Then regenerate the boot entries and reboot:
 
 ```bash
-sudo update-grub
+sudo limine-update
 sudo reboot
 ```
+
+#### GRUB
+
+Add the parameters to `GRUB_CMDLINE_LINUX_DEFAULT` in `/etc/default/grub`, then:
+
+```bash
+sudo grub-mkconfig -o /boot/grub/grub.cfg
+sudo reboot
+```
+
+#### systemd-boot
+
+Add the parameters to the `options` line of your entry in `/boot/loader/entries/*.conf`. On CachyOS with `sdboot-manage`, add them to `LINUX_OPTIONS` in `/etc/sdboot-manage.conf` and run `sudo sdboot-manage gen`. Then reboot.
 
 ### 2.3 Verify Configuration After Reboot
 
 ```bash
-# Check boot parameters were applied
-cat /proc/cmdline | grep -o "amd_iommu=off\|amdgpu.gttsize=[0-9]*"
+# Check the boot parameters were applied
+cat /proc/cmdline | grep -oE "amd_iommu=off|amdgpu.gttsize=[0-9]+|ttm.pages_limit=[0-9]+"
 
-# Check GTT memory allocation (should show ~115-120GB in bytes)
+# Check the GTT allocation (should now be ~115-120GB in bytes)
 cat /sys/class/drm/card*/device/mem_info_gtt_total
 ```
 
 ---
 
-## Phase 3: GPU Access Configuration
+## Phase 3: GPU Access
 
-### 3.1 Create udev Rules
-
-This ensures proper permissions for GPU access:
+On Arch, systemd's udev rules already give `/dev/kfd` and `/dev/dri/renderD*` the right permissions, so you don't need the custom udev rules from the Ubuntu guide. Check them:
 
 ```bash
-sudo bash -c 'cat > /etc/udev/rules.d/99-amd-kfd.rules << EOF
-SUBSYSTEM=="kfd", GROUP="render", MODE="0666"
-SUBSYSTEM=="drm", KERNEL=="card[0-9]*", GROUP="render", MODE="0666"
-SUBSYSTEM=="drm", KERNEL=="renderD[0-9]*", GROUP="render", MODE="0666"
-EOF'
+ls -la /dev/kfd /dev/dri/renderD*
 ```
 
-Reload rules:
-
-```bash
-sudo udevadm control --reload-rules
-sudo udevadm trigger
-```
-
-### 3.2 Add User to GPU Groups
+Add yourself to the GPU groups:
 
 ```bash
 sudo usermod -aG video,render $USER
 ```
 
-Log out and back in for group changes to take effect.
+Log out and back in (or reboot) for the group change to take effect. Confirm with `id -nG`.
 
 ---
 
 ## Phase 4: ROCm Installation
 
-### Option A: Install ROCm from AMD Repository
+### Option A: ROCm from the Arch Repos (Native)
 
 ```bash
-# Add AMD ROCm repository
-wget https://repo.radeon.com/rocm/rocm.gpg.key -O - | sudo apt-key add -
-echo 'deb [arch=amd64] https://repo.radeon.com/rocm/apt/latest ubuntu main' | sudo tee /etc/apt/sources.list.d/rocm.list
-
-sudo apt update
-sudo apt install rocm-hip-runtime rocm-hip-sdk -y
+sudo pacman -S rocm-hip-sdk rocminfo rocm-smi-lib rocwmma
 ```
 
-### Option B: Use Container with Pre-configured ROCm (Recommended)
+On CachyOS, pacman will use the `znver4`-optimized builds where they exist.
 
-The container approach isolates ROCm and provides optimized builds with rocWMMA support.
-
-Install Podman and Distrobox:
+ROCm installs to `/opt/rocm`. Add it to your PATH if `rocminfo` isn't found after logging back in:
 
 ```bash
-sudo apt install podman -y
-curl -s https://raw.githubusercontent.com/89luca89/distrobox/main/install | sudo sh
+echo 'export PATH=$PATH:/opt/rocm/bin' >> ~/.bashrc
+source ~/.bashrc
 ```
 
-Create the LLM container:
+### Option B: Container with Pre-configured ROCm
+
+kyuz0's toolbox images provide tuned ROCm builds with rocWMMA and a pre-built llama.cpp, kept separate from your system:
+
+```bash
+sudo pacman -S podman distrobox
+```
 
 ```bash
 distrobox create llama-rocm \
@@ -192,80 +217,89 @@ distrobox create llama-rocm \
   --additional-flags "--device /dev/dri --device /dev/kfd --group-add video --group-add render"
 ```
 
-### 4.1 Add ROCm to PATH
+> Image tags change as ROCm moves on. Check [kyuz0/amd-strix-halo-toolboxes](https://github.com/kyuz0/amd-strix-halo-toolboxes) for the current list, including Vulkan variants.
 
-Whether using host ROCm or container, add to your `.bashrc`:
-
-```bash
-echo 'export PATH=$PATH:/opt/rocm/bin' >> ~/.bashrc
-source ~/.bashrc
-```
-
-### 4.2 Verify ROCm Installation
+### 4.1 Verify ROCm
 
 ```bash
 rocminfo | grep -E "Agent|Name:|Marketing"
 ```
 
-Expected output should show both CPU (Agent 1) and GPU (Agent 2: gfx1151).
+The output should list the CPU (Agent 1) and the GPU (Agent 2: `gfx1151`).
 
 ---
 
-## Phase 5: llama.cpp Setup
+## Phase 5: Running Models
 
-### If Using Container (Option B)
+There are three routes, from easiest to most tunable.
 
-Enter the container:
+### Option 1: Ollama (Easiest)
+
+Ollama is in the official repos with ROCm and Vulkan builds:
+
+```bash
+sudo pacman -S ollama-rocm        # or: ollama-vulkan
+sudo systemctl enable --now ollama
+ollama run llama3.1:8b
+```
+
+### Option 2: llama.cpp in the Container
 
 ```bash
 distrobox enter llama-rocm
-```
-
-The kyuz0 container images include a pre-built llama.cpp. Verify:
-
-```bash
 llama-cli --version
 ```
 
-### If Building from Source
+### Option 3: Build llama.cpp from Source
+
+llama.cpp isn't in the official repos, so build it yourself. You can use either backend, or both in separate build folders.
+
+**ROCm / HIP backend** (needs Option A from Phase 4):
 
 ```bash
-# Install dependencies (Ubuntu)
-sudo apt install cmake gcc g++ git libcurl4-openssl-dev -y
+sudo pacman -S --needed base-devel cmake git curl
 
-# Or in Fedora-based container
-sudo dnf install cmake gcc-c++ git libcurl-devel -y
-
-# Clone and build
-git clone https://github.com/ggerganov/llama.cpp.git
+git clone https://github.com/ggml-org/llama.cpp.git
 cd llama.cpp
 
-cmake -B build -S . \
+HIPCXX="$(hipconfig -l)/clang" HIP_PATH="$(hipconfig -R)" \
+cmake -B build-hip -S . \
   -DGGML_HIP=ON \
-  -DAMDGPU_TARGETS="gfx1151"
+  -DGGML_HIP_ROCWMMA_FATTN=ON \
+  -DAMDGPU_TARGETS="gfx1151" \
+  -DCMAKE_BUILD_TYPE=Release
 
-cmake --build build --config Release -j$(nproc)
+cmake --build build-hip --config Release -j$(nproc)
 ```
+
+**Vulkan backend** (uses the Mesa RADV driver CachyOS already ships; no ROCm needed):
+
+```bash
+sudo pacman -S --needed base-devel cmake git curl vulkan-headers shaderc
+
+cmake -B build-vulkan -S . -DGGML_VULKAN=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build-vulkan --config Release -j$(nproc)
+```
+
+The binaries end up in `build-*/bin/`. Benchmark both backends on your models: Vulkan is often competitive with ROCm on Strix Halo, especially for token generation.
 
 ---
 
 ## Phase 6: Download Models and Run Inference
 
-### 6.1 Set Up Model Directory
+### 6.1 Set Up a Model Directory
 
 ```bash
 mkdir -p ~/models
-cd ~/models
 ```
 
 ### 6.2 Download a Model
 
 ```bash
-# Install HuggingFace CLI
-pip install "huggingface-hub[cli]"
+sudo pacman -S python-huggingface-hub
 
-# Download a model (example: Llama-2-7B for testing)
-huggingface-cli download TheBloke/Llama-2-7B-GGUF llama-2-7b.Q4_K_M.gguf --local-dir ~/models
+# Example: Llama-2-7B, for comparison with the benchmark table
+hf download TheBloke/Llama-2-7B-GGUF llama-2-7b.Q4_K_M.gguf --local-dir ~/models
 ```
 
 ### 6.3 Run Inference
@@ -280,10 +314,10 @@ llama-cli \
 ```
 
 **Critical flags:**
-- `--no-mmap` â€” Required for GPU backends on Strix Halo
-- `-ngl 99` â€” Offload all layers to GPU (use high number)
+- `--no-mmap`: required for GPU backends on Strix Halo
+- `-ngl 99`: offloads all layers to the GPU (use a high number)
 
-### 6.4 Run Benchmark
+### 6.4 Run a Benchmark
 
 ```bash
 llama-bench \
@@ -294,96 +328,82 @@ llama-bench \
   -n 128
 ```
 
-> **Note:** `llama-bench` uses `-mmp 0` instead of `--no-mmap`
+> **Note:** `llama-bench` uses `-mmp 0` instead of `--no-mmap`.
 
 ---
 
 ## Monitoring
 
-### Watch GPU Usage
+```bash
+sudo pacman -S amdgpu_top nvtop
+```
 
 ```bash
-watch -n 1 rocm-smi
+amdgpu_top             # detailed AMD GPU usage, including GTT
+nvtop                  # top-style view, works with AMD
+watch -n 1 rocm-smi    # if ROCm is installed
 ```
 
 ### Check Memory Allocation
 
 ```bash
-# GTT total
-cat /sys/class/drm/card*/device/mem_info_gtt_total
-
-# GTT used
-cat /sys/class/drm/card*/device/mem_info_gtt_used
+cat /sys/class/drm/card*/device/mem_info_gtt_total   # GTT total
+cat /sys/class/drm/card*/device/mem_info_gtt_used    # GTT used
 ```
 
 ---
 
 ## Troubleshooting
 
+### Only ~64GB of GTT visible after setting `amdgpu.gttsize`
+
+**Cause:** `ttm.pages_limit` wasn't raised as well.
+
+**Fix:** Add `ttm.pages_limit` to the kernel command line (see Phase 2.2), then check `cat /sys/module/ttm/parameters/pages_limit`.
+
+### Kernel parameters didn't apply (Limine)
+
+**Fix:** Make sure you ran `sudo limine-update` after editing `/etc/default/limine`, then check `cat /proc/cmdline`.
+
 ### "HSA_STATUS_ERROR_OUT_OF_RESOURCES" when running rocminfo
 
-**Cause:** Missing udev rule for renderD devices.
+**Cause:** Your user can't access the GPU devices.
 
-**Fix:** Ensure `/etc/udev/rules.d/99-amd-kfd.rules` includes the `renderD[0-9]*` rule (see Phase 3), then:
-
-```bash
-sudo udevadm control --reload-rules
-sudo udevadm trigger
-```
+**Fix:** Make sure you're in the `render` and `video` groups (`id -nG`), then log out and back in.
 
 ### rocminfo/rocm-smi: command not found
 
-**Fix:** Add ROCm to PATH:
-
-```bash
-export PATH=$PATH:/opt/rocm/bin
-```
-
-Make permanent by adding to `~/.bashrc`.
+**Fix:** Add `/opt/rocm/bin` to your PATH (see Phase 4).
 
 ### Only ~15GB VRAM visible
 
-**Cause:** Kernel too old.
+**Cause:** The kernel is too old.
 
-**Fix:** Upgrade to kernel 6.16.9 or later.
+**Fix:** Update to kernel 6.16.9 or later (`sudo pacman -Syu`).
 
 ### Slow model loading
 
-**Fix:** Add `--no-mmap` flag to llama-cli.
+**Fix:** Add the `--no-mmap` flag to `llama-cli`.
 
 ### Container can't access GPU
 
-**Fix:** Verify device permissions:
-
-```bash
-ls -la /dev/kfd /dev/dri/
-```
-
-All devices should show `crw-rw-rw-` (mode 0666). If not, check udev rules.
-
-### "cmake: command not found" in container
-
-The ROCm container is Fedora-based. Install build tools with:
-
-```bash
-sudo dnf install cmake gcc-c++ git libcurl-devel -y
-```
+**Fix:** Check the device permissions with `ls -la /dev/kfd /dev/dri/`, and check that `--device /dev/dri --device /dev/kfd` was passed when the container was created.
 
 ### llama-bench error: "invalid parameter for argument: --no-mmap"
 
-**Fix:** Use `-mmp 0` instead of `--no-mmap` for llama-bench.
+**Fix:** Use `-mmp 0` instead of `--no-mmap` with `llama-bench`.
 
 ---
 
 ## GTT Memory Reference
 
-| GTT Size (MB) | Bytes | Usable for Models |
-|---------------|-------|-------------------|
-| 117760 | ~123 billion | ~115 GB |
-| 122880 | ~128 billion | ~120 GB |
-| 131072 | ~137 billion | ~128 GB |
+| `amdgpu.gttsize` (MB) | `ttm.pages_limit` (pages) | Usable for Models |
+|-----------------------|---------------------------|-------------------|
+| 65536 (default) | 16777216 | ~64 GB |
+| 117760 | 30146560 | ~115 GB |
+| 122880 | 31457280 | ~120 GB |
 
-Adjust `amdgpu.gttsize` in GRUB based on your total RAM and desired allocation.
+`ttm.pages_limit` = `gttsize` × 256 (MB to 4KiB pages). Leave at least ~8GB for the OS; the kernel reports ~125GB total on a 128GB system.
 
 ---
 
@@ -392,40 +412,45 @@ Adjust `amdgpu.gttsize` in GRUB based on your total RAM and desired allocation.
 Unlike discrete GPUs with dedicated VRAM, the Ryzen AI Max uses **unified memory**:
 
 ```
-â”Œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”
-â”‚           128GB System RAM              â”‚
-â”œâ”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”¤
-â”‚  CPU Available  â”‚  GTT (GPU Compute)    â”‚
-â”‚    ~8-13 GB     â”‚     ~115-120 GB       â”‚
-â””â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”˜
+┌─────────────────────────────────────────┐
+│           128GB System RAM              │
+├─────────────────────────────────────────┤
+│  CPU Available  │  GTT (GPU Compute)    │
+│    ~8-13 GB     │     ~115-120 GB       │
+└─────────────────────────────────────────┘
 ```
 
-- **VRAM** shown in tools (~1GB) is just the display framebuffer
+- The **VRAM** shown in tools (~512MB) is only the display framebuffer
 - **GTT** is what matters for LLM inference
-- Memory is shared dynamically â€” unused GTT is available to CPU
+- Memory is shared dynamically: unused GTT is available to the CPU
 
 ---
 
 ## Useful Resources
 
-- [llama.cpp GitHub](https://github.com/ggerganov/llama.cpp)
+- [llama.cpp GitHub](https://github.com/ggml-org/llama.cpp)
 - [ROCm Documentation](https://rocm.docs.amd.com/)
-- [kyuz0/amd-strix-halo-toolboxes](https://github.com/kyuz0/amd-strix-halo-toolboxes) â€” Pre-built container images with rocWMMA
-- [pablo-ross/strix-halo-gmktec-evo-x2](https://github.com/pablo-ross/strix-halo-gmktec-evo-x2) â€” Ubuntu-optimized setup for GMKTEC
-- [AMD ROCm GitHub](https://github.com/ROCm/ROCm)
+- [ArchWiki: GPGPU (ROCm)](https://wiki.archlinux.org/title/GPGPU)
+- [CachyOS Wiki](https://wiki.cachyos.org/)
+- [kyuz0/amd-strix-halo-toolboxes](https://github.com/kyuz0/amd-strix-halo-toolboxes): pre-built container images with rocWMMA
+- [pablo-ross/strix-halo-gmktec-evo-x2](https://github.com/pablo-ross/strix-halo-gmktec-evo-x2): Ubuntu-optimized setup for GMKTEC
+- [Gygeek/Framework-strix-halo-llm-setup](https://github.com/Gygeek/Framework-strix-halo-llm-setup): the original Ubuntu guide for the Framework Desktop
 
 ---
 
 ## System Info Script
 
-Save this script to quickly gather your system specifications:
+Save this script to quickly gather your system details:
 
 ```bash
 #!/bin/bash
 echo "=== LLM Server Quick Status ==="
+echo "OS: $(. /etc/os-release; echo $NAME)"
 echo "Kernel: $(uname -r)"
-echo "ROCm: $(cat /opt/rocm/.info/version 2>/dev/null || echo 'Not found')"
-echo "GTT: $(echo "scale=1; $(cat /sys/class/drm/card*/device/mem_info_gtt_total 2>/dev/null | head -1) / 1024^3" | bc) GB"
+echo "ROCm: $(pacman -Q rocm-core 2>/dev/null | cut -d' ' -f2 || echo 'Not installed')"
+echo "GTT: $(awk '{printf "%.1f GB", $1/1024^3}' /sys/class/drm/card*/device/mem_info_gtt_total 2>/dev/null | head -1)"
+echo "TTM pages_limit: $(cat /sys/module/ttm/parameters/pages_limit)"
 echo "GPU: $(rocminfo 2>/dev/null | grep "Marketing Name:" | grep -v CPU | head -1 | cut -d: -f2 | xargs)"
+echo "Cmdline: $(grep -oE 'amd_iommu=off|amdgpu.gttsize=[0-9]+|ttm.pages_limit=[0-9]+' /proc/cmdline | xargs)"
 echo "Containers: $(distrobox list 2>/dev/null | tail -n +2 | wc -l)"
 ```
