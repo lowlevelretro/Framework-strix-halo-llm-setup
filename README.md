@@ -1,5 +1,5 @@
 # Framework-strix-halo-llm-setup (CachyOS edition)
-A guide to running large language models locally on the Framework Desktop's AMD Ryzen AI Max+ 395 (Strix Halo) with 128GB of unified memory, on **CachyOS** (and Arch Linux). It covers BIOS settings, kernel and bootloader setup, ROCm, llama.cpp and Ollama, so you can run 70B+ parameter models on a single APU.
+A guide to running large language models locally on the Framework Desktop's AMD Ryzen AI Max+ 395 (Strix Halo) with 128GB of unified memory, on **CachyOS** (and Arch Linux). It covers BIOS settings, kernel and bootloader setup, ROCm, llama.cpp, Lemonade and local coding agents, so you can run 70B+ parameter models on a single APU.
 
 ## Acknowledgments
 
@@ -402,6 +402,73 @@ On this model Vulkan was slightly faster at both, by about 2% for prompts and 7%
 Turning on flash attention (`-fa 1`) made no measurable difference for this model.
 
 > **Note:** Older guides use `--no-mmap` (llama-cli) and `-mmp 0` (llama-bench). Both were replaced by `-lm none`.
+
+---
+
+## Phase 7: Coding Agents (opencode and Hermes Agent)
+
+[opencode](https://opencode.ai) and [Hermes Agent](https://github.com/NousResearch/hermes-agent) can both use a local model through Lemonade's OpenAI-compatible API ([Phase 5, Option 4](#option-4-lemonade-amds-local-ai-server)). Both connect to the same server, so one loaded model serves both.
+
+### 7.1 Pick and Load a Model
+
+Agents need a model that supports **tool calling** (Llama-2-7B doesn't) and a large context window (Hermes requires at least 64K). Tested choice: `Qwen3.6-35B-A3B-MTP-GGUF` from Lemonade's catalog (22 GB, mixture-of-experts with multi-token prediction):
+
+```bash
+lemonade pull Qwen3.6-35B-A3B-MTP-GGUF
+lemonade load Qwen3.6-35B-A3B-MTP-GGUF
+lemonade status    # Ctx column should show 262144
+```
+
+Lemonade loads it with a 256K context and `--jinja` (needed for tool calls), so no extra settings are needed. On the tested system it generated **~94-102 t/s** through Lemonade's Vulkan backend, with tool calls working.
+
+For more capability at lower speed, `gpt-oss-120b-GGUF` (63 GB) is also in the catalog.
+
+### 7.2 Install the Agents
+
+Both are in the CachyOS repos:
+
+```bash
+sudo pacman -S opencode hermes-agent
+```
+
+### 7.3 Connect opencode
+
+The quickest way is to let Lemonade write the config and launch opencode:
+
+```bash
+lemonade launch opencode -m Qwen3.6-35B-A3B-MTP-GGUF
+```
+
+This creates `~/.config/opencode/opencode.json` with a `Lemonade` provider at `http://127.0.0.1:13305/v1`. It lists only models already downloaded at the time and limits each to 40K context, so if you add a model later, add it to the `models` list yourself with its real context:
+
+```json
+"Qwen3.6-35B-A3B-MTP-GGUF": {
+  "name": "Qwen3.6-35B-A3B-MTP-GGUF (local)",
+  "limit": { "context": 262144, "output": 32768 }
+}
+```
+
+Set it as the default with a top-level `"model": "Lemonade/Qwen3.6-35B-A3B-MTP-GGUF"`, then check with `opencode models | grep Lemonade`.
+
+### 7.4 Connect Hermes Agent
+
+Run `hermes model` and choose **Custom endpoint** with `http://localhost:13305/v1` and no API key. Or set it directly:
+
+```bash
+hermes config set model.provider custom
+hermes config set model.base_url http://localhost:13305/v1
+hermes config set model.default Qwen3.6-35B-A3B-MTP-GGUF
+hermes config set model.context_length 262144
+```
+
+### 7.5 Test Both
+
+```bash
+hermes -z "Reply with exactly: Hermes is connected to Lemonade."
+opencode run "List the files in this directory."
+```
+
+Both should answer, and opencode should show a tool call (such as `→ Read`) before its answer.
 
 ---
 
