@@ -78,12 +78,15 @@ Navigate to: `Integrated Graphics` → `UMA Frame Buffer Size` → `512MB`
 > **Note:** This is only the display framebuffer. The compute memory (GTT) is configured separately and can use most of your system RAM. Check the current value with:
 > `cat /sys/class/drm/card*/device/mem_info_vram_total` (536870912 = 512MB)
 
-### 1.2 Disable IOMMU
+### 1.2 Disable IOMMU (Optional)
 
 Find the IOMMU setting and set it to `Disabled`.
 
 - Gives roughly a 6% improvement in memory reads
 - Only enable it if you need VFIO/GPU passthrough later
+
+> **Note:** You can skip this BIOS step. The `amd_iommu=off` kernel parameter in [Phase 2.2](#22-raise-the-gpu-memory-limit-gtt) turns the IOMMU off at boot instead, and is easier to undo. To check whether the IOMMU is active:
+> `ls /sys/class/iommu/` (empty = off; an entry such as `ivhd0` = on)
 
 ### 1.3 Set Power Mode (Optional)
 
@@ -161,6 +164,9 @@ Add the parameters to the `options` line of your entry in `/boot/loader/entries/
 ```bash
 # Check the boot parameters were applied
 cat /proc/cmdline | grep -oE "amd_iommu=off|amdgpu.gttsize=[0-9]+|ttm.pages_limit=[0-9]+"
+
+# Check the IOMMU is off (should print nothing)
+ls /sys/class/iommu/
 
 # Check the GTT allocation (should now be ~115-120GB in bytes)
 cat /sys/class/drm/card*/device/mem_info_gtt_total
