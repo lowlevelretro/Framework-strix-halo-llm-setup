@@ -260,7 +260,7 @@ The output should list the CPU (Agent 1) and the GPU (Agent 2: `gfx1151`).
 
 ## Phase 5: Running Models
 
-There are three routes, from easiest to most tunable.
+There are four routes. Options 1 and 4 are the easiest; Option 3 is the most tunable.
 
 ### Option 1: Ollama (Easiest)
 
@@ -323,6 +323,21 @@ cmake --build build-vulkan --config Release -j$(nproc)
 ```
 
 The binaries end up in `build-*/bin/`. Benchmark both backends on your models: Vulkan is often competitive with ROCm on Strix Halo, especially for token generation.
+
+### Option 4: Lemonade (AMD's Local AI Server)
+
+[Lemonade](https://github.com/lemonade-sdk/lemonade) is AMD's open-source server for running models on AMD hardware. It builds on llama.cpp and adds a model manager and web UI. It's the main option with Strix Halo-specific backends (llama.cpp ROCm and Vulkan forks, experimental vLLM for `gfx1151`), and the only one here that can use the **NPU** on Linux (through FastFlowLM, the optional `fastflowlm` package).
+
+```bash
+sudo pacman -S lemonade-server
+sudo systemctl enable --now lemond    # the service doesn't start on its own
+```
+
+- **Web UI:** http://localhost:13305
+- **OpenAI-compatible API:** `http://localhost:13305/v1` (`/api/v1` also works). Use this address in tools like opencode or Hermes Agent.
+- **Desktop app (optional):** `sudo pacman -S lemonade-desktop`. The web UI is more reliable: on our test system the desktop app sometimes displayed response text incorrectly.
+
+> **Note:** Lemonade runs as its own `lemonade` system user and keeps its models in `/var/lib/lemonade`, separate from `~/models`. A model downloaded in Lemonade isn't visible to your llama.cpp builds, and vice versa.
 
 ---
 
